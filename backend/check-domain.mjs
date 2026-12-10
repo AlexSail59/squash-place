@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { validGame, validateGames, winner, statistics } from "../domain.js";
+assert(validGame(11, 9));
+assert(validGame(13, 11));
+assert(!validGame(11, 10));
+assert(!validGame(14, 10));
+assert(!validGame(-1, 11));
+assert(!validGame(11.5, 9.5));
+assert(
+  validateGames([
+    [11, 9],
+    [11, 6],
+    [9, 11],
+    [11, 8],
+  ]),
+);
+assert(
+  !validateGames([
+    [11, 9],
+    [11, 6],
+    [11, 8],
+    [11, 9],
+  ]),
+);
+assert(
+  !validateGames(
+    [
+      [11, 9],
+      [11, 6],
+    ],
+    true,
+  ),
+);
+const pending = {
+  players: ["a", "b"],
+  games: [
+    [11, 9],
+    [8, 11],
+    [11, 9],
+  ],
+  single: false,
+};
+assert.equal(winner(pending), null);
+assert.equal(statistics([pending], "a").count, 0);
+assert.equal(statistics([pending], "a").points, 30);
+const completed = { ...pending, games: [...pending.games, [11, 8]] };
+assert.equal(winner(completed), "a");
+assert.equal(statistics([completed], "a").wins, 1);
+assert.equal(
+  statistics([{ ...completed, single: true, games: [[11, 9]] }], "a").count,
+  0,
+);
+console.log("Проверки подсчёта геймов, матчей и незавершённых встреч пройдены");
