@@ -9,6 +9,18 @@ const root = document.querySelector("#app");
 const modal = document.querySelector("#modal");
 const config = window.SQUASH_CONFIG;
 const configured = Boolean(config.url && config.anonKey);
+let inviteCode = new URLSearchParams(
+  globalThis.location?.hash?.slice(1) || "",
+).get("invite");
+let invitationLink = "";
+function clearInvitation() {
+  inviteCode = null;
+  if (globalThis.location)
+    history.replaceState(null, "", location.pathname + location.search);
+}
+function registrationPage() {
+  root.innerHTML = `<main class="shell"><div class="login"><div class="brand"><img src="assets/icon.svg" alt="">SQUASH<br>PLACE</div><h1>Добро пожаловать<br>в клуб</h1><p class="muted center">Создай свой профиль по приглашению.</p><form id="register"><label for="register-name">Имя игрока</label><input id="register-name" name="name" required minlength="1" maxlength="40" autocomplete="username" placeholder="Как тебя зовут"><label for="register-avatar">Эмодзи профиля</label><input id="register-avatar" name="avatar" value="🙂" required maxlength="8"><label for="register-pin">Личный PIN · 6–12 цифр</label><input id="register-pin" class="login-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required><label for="register-confirm">Повтори PIN</label><input id="register-confirm" class="login-pin" name="confirm" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required><button class="primary wide">Создать профиль</button></form><button class="wide" data-action="invite-login">У меня уже есть профиль</button><p class="muted small center">Приглашение действует 7 дней и подходит для одного игрока.</p></div></main>`;
+}
 let demo = false,
   state = null,
   me = null,
@@ -106,6 +118,7 @@ async function mutate(change) {
   }
 }
 function login() {
+  if (inviteCode) return registrationPage();
   root.innerHTML = `<main class="shell"><div class="login"><div class="brand"><img src="assets/icon.svg" alt="">SQUASH<br>PLACE</div><h1>Встречаемся<br>на корте</h1><p class="muted center">Твои игры. Твой прогресс.</p>${configured ? `<form id="login"><label>Имя игрока</label><input name="name" required autocomplete="username" placeholder="Алекс"><label>Личный PIN-код</label><input class="login-pin" name="pin" inputmode="numeric" type="password" pattern="[0-9]{6,12}" minlength="6" maxlength="12" required autocomplete="current-password"><button class="primary wide">Войти</button></form>` : `<div class="notice">Подключение общей базы готовится. Можно попробовать приложение с демонстрационными данными.</div>`}<button class="wide" data-action="demo">Попробовать демоверсию</button><footer class="center">SQUASH PLACE · Твой клуб сквоша</footer></div></main>`;
 }
 function matchCard(m) {
@@ -168,7 +181,7 @@ function statsPage() {
     .join("")}</div>`;
 }
 function profile() {
-  return `<h1>${esc(me.avatar)} ${esc(me.name)}</h1><span class="pill">${me.admin ? "Администратор" : "Игрок"}</span><form id="profile"><label>Имя</label><input name="name" maxlength="40" value="${esc(me.name)}" required><label>Эмодзи</label><input name="avatar" maxlength="8" value="${esc(me.avatar)}" required><button class="primary wide">Сохранить профиль</button></form>${!demo ? '<button class="wide" data-action="pin">Изменить PIN-код</button>' : ""}${me.admin ? '<button class="wide" data-action="player">Добавить игрока</button>' : ""}<button class="wide" data-action="export">Экспортировать историю</button><button class="wide" data-action="logout">Выйти</button>`;
+  return `<h1>${esc(me.avatar)} ${esc(me.name)}</h1><span class="pill">${me.admin ? "Администратор" : "Игрок"}</span><form id="profile"><label>Имя</label><input name="name" maxlength="40" value="${esc(me.name)}" required><label>Эмодзи</label><input name="avatar" maxlength="8" value="${esc(me.avatar)}" required><button class="primary wide">Сохранить профиль</button></form>${!demo ? '<button class="wide" data-action="pin">Изменить PIN-код</button>' : ""}${me.admin ? `${!demo ? '<button class="primary wide" data-action="invite">Пригласить игрока</button>' : ""}<button class="wide" data-action="player">Добавить игрока вручную</button>` : ""}<button class="wide" data-action="export">Экспортировать историю</button><button class="wide" data-action="logout">Выйти</button>`;
 }
 function render() {
   if (!me) return login();
@@ -228,6 +241,48 @@ function newMatch(s, ids) {
   };
 }
 async function action(a, el) {
+  if (a === "invite") {
+    if (demo || !me?.admin) return;
+    el.disabled = true;
+    try {
+      const invitation = await rpc("sp_create_invite", { p_token: token });
+      const url = new URL(location.href);
+      url.search = "";
+      url.hash = new URLSearchParams({ invite: invitation.code }).toString();
+      invitationLink = url.href;
+      const expires = new Date(invitation.expires).toLocaleDateString("ru-RU");
+      show(
+        `<h2>Пригласить игрока</h2><p>Отправь другу ссылку. Он сам выберет имя, эмодзи и личный PIN.</p><p class="muted small">Для одного игрока · до ${esc(expires)}</p><label for="invite-link">Ссылка-приглашение</label><input id="invite-link" value="${esc(invitationLink)}" readonly><button class="primary wide" data-action="share-invite">Отправить приглашение</button><button class="wide" data-action="copy-invite">Скопировать ссылку</button><button class="wide" data-action="close">Готово</button>`,
+      );
+    } finally {
+      el.disabled = false;
+    }
+  }
+  if (a === "share-invite" || a === "copy-invite") {
+    if (!invitationLink) return;
+    try {
+      if (a === "share-invite" && navigator.share) {
+        await navigator.share({
+          title: "Приглашение в Squash Place",
+          text: "Присоединяйся к Squash Place — создай профиль и будем играть вместе!",
+          url: invitationLink,
+        });
+      } else {
+        await navigator.clipboard.writeText(invitationLink);
+        toast("Ссылка скопирована");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError")
+        toast("Выдели и скопируй ссылку из поля приглашения");
+    }
+  }
+  if (a === "invite-login") {
+    clearInvitation();
+    if (configured && token) {
+      await load();
+      render();
+    } else login();
+  }
   if (a === "demo") {
     demo = true;
     try {
@@ -386,6 +441,23 @@ document.addEventListener("submit", async (e) => {
     button = f.querySelector("button");
   button.disabled = true;
   try {
+    if (f.id === "register") {
+      if (d.get("pin") !== d.get("confirm"))
+        throw Error("PIN-коды не совпадают");
+      const session = await rpc("sp_accept_invite", {
+        p_invite: inviteCode,
+        p_name: String(d.get("name")).trim(),
+        p_avatar: String(d.get("avatar")).trim(),
+        p_pin: d.get("pin"),
+      });
+      token = session;
+      sessionStorage.setItem("sp-token", token);
+      clearInvitation();
+      await load();
+      page = "home";
+      render();
+      toast("Профиль создан. Добро пожаловать!");
+    }
     if (f.id === "login") {
       const r = await rpc("sp_login", {
         p_name: d.get("name"),
@@ -497,7 +569,9 @@ document.addEventListener("submit", async (e) => {
     button.disabled = false;
   }
 });
-if (configured && token) {
+if (inviteCode) {
+  registrationPage();
+} else if (configured && token) {
   load()
     .then(render)
     .catch(() => {
@@ -525,7 +599,8 @@ setInterval(async () => {
 }, 4000);
 
 setInterval(() => {
-  const timer = document.querySelector('[data-timer]');
+  const timer = document.querySelector("[data-timer]");
   const session = me && activeSession();
-  if (timer && session) timer.textContent = `${Math.floor((Date.now() - session.started) / 60000)} мин`;
+  if (timer && session)
+    timer.textContent = `${Math.floor((Date.now() - session.started) / 60000)} мин`;
 }, 1000);
