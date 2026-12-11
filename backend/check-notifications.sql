@@ -46,7 +46,7 @@ begin
   snapshot:=public.sp_read(admin_token)->'state';
   snapshot:=jsonb_set(snapshot,array['matches',(jsonb_array_length(snapshot->'matches')-1)::text,'games'],'[[11,9],[11,6],[11,8]]');
   perform public.sp_write(admin_token,(snapshot->>'version')::int,snapshot);
-  if not exists(select 1 from squash_private.notifications where event_key like 'result:'||match_id||':%' and title='Матч завершён') then raise exception 'FAIL: match completion'; end if;
+  if not exists(select 1 from squash_private.notifications where event_key='victory:'||match_id and title='🏆 Победа!') then raise exception 'FAIL: match completion'; end if;
   select count(*) into existing_count from squash_private.notifications;
   snapshot:=public.sp_read(admin_token)->'state';
   snapshot:=jsonb_set(snapshot,array['sessions',(jsonb_array_length(snapshot->'sessions')-1)::text,'historical'],'true');

@@ -12,7 +12,7 @@ import {
   winner,
   validateGames,
   statistics,
-} from "./domain.js";
+} from "./domain.js?v=schedule-1";
 const root = document.querySelector("#app");
 const modal = document.querySelector("#modal");
 const config = window.SQUASH_CONFIG;
@@ -23,7 +23,13 @@ let inviteCode = new URLSearchParams(
 let invitationLink = "";
 let notificationFeed = {
   items: [],
-  preferences: { invitation: true, training: true, result: true },
+  preferences: {
+    invitation: true,
+    training: true,
+    result: true,
+    celebration: true,
+    reminder: true,
+  },
   deviceEnabled: false,
 };
 let notificationError = "";
@@ -68,30 +74,95 @@ function notificationsPage() {
     ["invitation", "Приглашения на игру"],
     ["training", "Начало тренировки"],
     ["result", "Новые результаты"],
+    ["celebration", "Поздравления и достижения"],
+    ["reminder", "Напоминания об играх"],
   ]
     .map(
       ([key, label]) =>
-        `<label class="form-check"><input type="checkbox" name="${key}" ${prefs[key] ? "checked" : ""}>${label}</label>`,
+        `<label class="form-check"><input type="checkbox" name="${key}" ${prefs[key] !== false ? "checked" : ""}>${label}</label>`,
     )
     .join(
       "",
-    )}<button class="wide">Сохранить настройки</button></form><h2>Последние уведомления</h2>${notificationFeed.items.map((n) => `<div class="card"><div class="row"><strong>${n.read_at ? "" : "● "}${esc(n.title)}</strong><span class="muted small">${new Date(n.created_at).toLocaleDateString("ru-RU")}</span></div><p>${esc(n.body)}</p><button class="link" data-action="notification-open" data-id="${esc(n.id)}">${n.kind === "invitation" ? "Отметить прочитанным" : "Открыть тренировку"}</button></div>`).join("") || '<p class="empty">Здесь появятся приглашения и результаты игр.</p>'}<button class="wide" data-action="notifications-refresh">Обновить</button>`;
+    )}<button class="wide">Сохранить настройки</button></form><h2>Последние уведомления</h2>${notificationFeed.items.map((n) => `<div class="card"><div class="row"><strong>${n.read_at ? "" : "● "}${esc(n.title)}</strong><span class="muted small">${new Date(n.created_at).toLocaleDateString("ru-RU")}</span></div><p>${esc(n.body)}</p><button class="link" data-action="notification-open" data-id="${esc(n.id)}">${n.data.game || n.data.invitation || n.kind === "reminder" ? "Открыть расписание" : n.kind === "invitation" ? "Отметить прочитанным" : "Открыть тренировку"}</button></div>`).join("") || '<p class="empty">Здесь появятся приглашения и результаты игр.</p>'}<button class="wide" data-action="notifications-refresh">Обновить</button>`;
 }
-function inviteGameForm() {
-  const date = new Date(Date.now() + 60 * 60 * 1000);
+function gameDate(value) {
+  return new Date(value).toLocaleString("ru-RU", {
+    weekday: "short",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+function plannedGames() {
+  return notificationFeed.games || [];
+}
+function canManagePlan(game) {
+  return me.admin || game.organizer === me.id;
+}
+function gameParticipants(game) {
+  return [game.organizer, ...game.recipients];
+}
+function canStartPlan(game) {
+  return (
+    game.status === "planned" &&
+    gameParticipants(game).includes(me.id) &&
+    new Date(game.starts_at).toDateString() === new Date().toDateString()
+  );
+}
+function gamePlanCard(game) {
+  const names = gameParticipants(game)
+    .map((id) => esc(player(id).name))
+    .join(" · ");
+  const reminders = [
+    game.remind_day ? "за сутки" : "",
+    game.remind_hour ? "за час" : "",
+  ]
+    .filter(Boolean)
+    .join(" и ");
+  return `<article class="card"><div class="row"><strong>${esc(gameDate(game.starts_at))}</strong><span class="pill">${game.status === "cancelled" ? "Отменена" : game.status === "started" ? "Началась" : "Запланирована"}</span></div><p>${names}</p>${game.place ? `<p class="muted">📍 ${esc(game.place)}</p>` : ""}${game.status === "planned" ? `<p class="muted small">${reminders ? "Напоминания " + reminders : "Без напоминаний"}</p>${canStartPlan(game) ? `<button class="primary wide" data-action="planned-start" data-id="${esc(game.id)}">Начать игру</button>` : ""}${canManagePlan(game) ? `<div class="row"><button class="link" data-action="planned-edit" data-id="${esc(game.id)}">Изменить</button><button class="link danger" data-action="planned-cancel" data-id="${esc(game.id)}">Отменить игру</button></div>` : ""}` : ""}</article>`;
+}
+function nextGameCard() {
+  const game = plannedGames()
+    .filter(
+      (g) =>
+        g.status === "planned" &&
+        gameParticipants(g).includes(me.id) &&
+        new Date(g.starts_at).getTime() >= Date.now(),
+    )
+    .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at))[0];
+  return `<h2>Ближайшая игра</h2>${game ? gamePlanCard(game) : '<p class="muted">Следующая игра пока не назначена.</p>'}<button class="wide" data-action="schedule">Расписание игр ↗</button>`;
+}
+function schedulePage() {
+  const games = plannedGames()
+    .slice()
+    .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+  const upcoming = games.filter(
+    (g) =>
+      g.status === "planned" &&
+      new Date(g.starts_at).getTime() > Date.now() - 4 * 60 * 60 * 1000,
+  );
+  const previous = games.filter((g) => !upcoming.includes(g)).reverse();
+  return `<h1>Расписание</h1><button class="primary wide" data-action="invite-game">Запланировать игру</button><p class="muted small">Время указано для твоего устройства.</p>${upcoming.map(gamePlanCard).join("") || '<p class="empty">Назначьте следующую встречу на корте.</p>'}${previous.length ? `<details><summary>Прошедшие и отменённые</summary>${previous.map(gamePlanCard).join("")}</details>` : ""}<button class="wide" data-action="schedule">Обновить расписание</button>`;
+}
+function inviteGameForm(game = null) {
+  const date = game
+    ? new Date(game.starts_at)
+    : new Date(Date.now() + 25 * 60 * 60 * 1000);
   const localTime = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 16);
+  const organizer = game?.organizer || me.id;
   show(
-    `<h2>Пригласить на игру</h2><form id="game-invite" data-id="${crypto.randomUUID()}"><label>С кем играем · один или два друга</label>${state.players
-      .filter((p) => p.id !== me.id)
+    `<h2>${game ? "Изменить игру" : "Запланировать игру"}</h2><form id="game-invite" data-id="${game?.id || crypto.randomUUID()}" data-version="${game?.version || ""}"><label>С кем играем · один или два друга</label>${state.players
+      .filter((p) => p.id !== organizer)
       .map(
         (p) =>
-          `<label class="form-check"><input type="checkbox" name="players" value="${esc(p.id)}">${esc(p.avatar)} ${esc(p.name)}</label>`,
+          `<label class="form-check"><input type="checkbox" name="players" value="${esc(p.id)}" ${game?.recipients.includes(p.id) ? "checked" : ""}>${esc(p.avatar)} ${esc(p.name)}</label>`,
       )
       .join(
         "",
-      )}<label for="game-time">Дата и время</label><input id="game-time" type="datetime-local" name="startsAt" value="${localTime}" required><label for="game-place">Место · по желанию</label><input id="game-place" name="place" maxlength="120" placeholder="Название корта"><button class="primary wide">Отправить приглашение</button></form><button class="wide" data-action="close">Отмена</button>`,
+      )}<label for="game-time">Дата и время</label><input id="game-time" type="datetime-local" name="startsAt" value="${localTime}" required><label for="game-place">Место · по желанию</label><input id="game-place" name="place" maxlength="120" value="${esc(game?.place || "")}" placeholder="Название корта"><label>Напоминания</label><label class="form-check"><input type="checkbox" name="remindDay" ${game?.remind_day !== false ? "checked" : ""}>За сутки</label><label class="form-check"><input type="checkbox" name="remindHour" ${game?.remind_hour !== false ? "checked" : ""}>За час</label><p class="muted small">Если выбранный срок уже прошёл, напоминание пропускается.</p><button class="primary wide">${game ? "Сохранить изменения" : "Запланировать и пригласить"}</button></form><button class="wide" data-action="close">Отмена</button>`,
   );
 }
 function clearInvitation() {
@@ -211,7 +282,7 @@ function matchCard(m) {
 function home() {
   const stats = statistics(state.matches, me.id);
   const opponent = state.players.find((p) => p.id !== me.id);
-  return `<h1>Привет, ${esc(me.name)} <span class="avatar" style="display:inline">${esc(me.avatar)}</span></h1><div class="card"><div class="row"><span>${esc(me.name)}</span><span>${esc(opponent?.name || "Соперник")}</span></div><div class="score"><strong class="lime">${state.matches.filter((m) => !m.single && m.players.includes(opponent?.id) && winner(m) === me.id).length}</strong><span class="muted">:</span><strong class="blue">${state.matches.filter((m) => !m.single && m.players.includes(me.id) && winner(m) === opponent?.id).length}</strong></div><p class="muted small center">Победы в личных встречах</p></div><div class="grid"><div class="card"><div class="number">${stats.count}</div><span class="muted">матчей</span></div><div class="card"><div class="number lime">${stats.rate}%</div><span class="muted">побед</span></div></div><h2>Текущая форма</h2><div class="chips">${stats.form.map((w) => `<span class="chip ${w ? "lime" : "blue"}">${w ? "● Победа" : "● Поражение"}</span>`).join("") || '<span class="muted">Первый матч ещё впереди</span>'}</div><button class="primary wide" data-action="${activeSession() ? "resume" : "start"}">${activeSession() ? "Продолжить тренировку" : "Начать тренировку"} ↗</button>${!demo ? '<button class="wide" data-action="invite-game">Пригласить на игру</button>' : ""}<h2>Последние матчи</h2>${state.matches.slice(-3).reverse().map(matchCard).join("") || '<p class="empty">Здесь появятся ваши результаты</p>'}`;
+  return `<h1>Привет, ${esc(me.name)} <span class="avatar" style="display:inline">${esc(me.avatar)}</span></h1>${!demo ? nextGameCard() : ""}<div class="card"><div class="row"><span>${esc(me.name)}</span><span>${esc(opponent?.name || "Соперник")}</span></div><div class="score"><strong class="lime">${state.matches.filter((m) => !m.single && m.players.includes(opponent?.id) && winner(m) === me.id).length}</strong><span class="muted">:</span><strong class="blue">${state.matches.filter((m) => !m.single && m.players.includes(me.id) && winner(m) === opponent?.id).length}</strong></div><p class="muted small center">Победы в личных встречах</p></div><div class="grid"><div class="card"><div class="number">${stats.count}</div><span class="muted">матчей</span></div><div class="card"><div class="number lime">${stats.rate}%</div><span class="muted">побед</span></div></div><h2>Текущая форма</h2><div class="chips">${stats.form.map((w) => `<span class="chip ${w ? "lime" : "blue"}">${w ? "● Победа" : "● Поражение"}</span>`).join("") || '<span class="muted">Первый матч ещё впереди</span>'}</div><button class="primary wide" data-action="${activeSession() ? "resume" : "start"}">${activeSession() ? "Продолжить тренировку" : "Начать тренировку"} ↗</button>${!demo ? '<button class="wide" data-action="invite-game">Пригласить на игру</button>' : ""}<h2>Последние матчи</h2>${state.matches.slice(-3).reverse().map(matchCard).join("") || '<p class="empty">Здесь появятся ваши результаты</p>'}`;
 }
 function playing() {
   const s = activeSession();
@@ -255,6 +326,8 @@ function statsPage() {
     [st.wins, "🏆", "Первая победа"],
     [st.clean, "⚡", "Всухую"],
     [st.comeback, "🔥", "Камбэк"],
+    [st.bestStreak >= 3, "🔥", "Три победы подряд"],
+    [st.bestStreak >= 5, "👑", "Пять побед подряд"],
   ]
     .map(
       ([yes, icon, label]) =>
@@ -263,7 +336,7 @@ function statsPage() {
     .join("")}</div>`;
 }
 function profile() {
-  return `<h1>${esc(me.avatar)} ${esc(me.name)}</h1><span class="pill">${me.admin ? "Администратор" : "Игрок"}</span><form id="profile"><label>Имя</label><input name="name" maxlength="40" value="${esc(me.name)}" required><label>Эмодзи</label><input name="avatar" maxlength="8" value="${esc(me.avatar)}" required><button class="primary wide">Сохранить профиль</button></form>${!demo ? '<button class="wide" data-action="pin">Изменить PIN-код</button>' : ""}${me.admin ? `${!demo ? '<button class="primary wide" data-action="invite">Пригласить игрока</button>' : ""}<button class="wide" data-action="player">Добавить игрока вручную</button>` : ""}${!demo ? '<button class="wide" data-action="notifications">Уведомления</button>' : ""}<button class="wide" data-action="export">Экспортировать историю</button><button class="wide" data-action="logout">Выйти</button>`;
+  return `<h1>${esc(me.avatar)} ${esc(me.name)}</h1><span class="pill">${me.admin ? "Администратор" : "Игрок"}</span><form id="profile"><label>Имя</label><input name="name" maxlength="40" value="${esc(me.name)}" required><label>Эмодзи</label><input name="avatar" maxlength="8" value="${esc(me.avatar)}" required><button class="primary wide">Сохранить профиль</button></form>${!demo ? '<button class="wide" data-action="pin">Изменить PIN-код</button>' : ""}${me.admin ? `${!demo ? '<button class="primary wide" data-action="invite">Пригласить игрока</button>' : ""}<button class="wide" data-action="player">Добавить игрока вручную</button>` : ""}${!demo ? '<button class="wide" data-action="schedule">Расписание игр</button><button class="wide" data-action="notifications">Уведомления</button>' : ""}<button class="wide" data-action="export">Экспортировать историю</button><button class="wide" data-action="logout">Выйти</button>`;
 }
 function render() {
   if (!me) return login();
@@ -288,6 +361,7 @@ function render() {
       }`,
     stats: statsPage,
     notifications: notificationsPage,
+    schedule: schedulePage,
     profile,
   };
   root.innerHTML = `<main class="shell"><header><div class="brand"><img src="assets/icon.svg" alt="">SQUASH<br>PLACE</div>${!demo ? `<button class="link" data-action="notifications" aria-label="Уведомления">🔔 ${notificationFeed.items.filter((n) => !n.read_at).length || ""}</button>` : ""}<span class="status">${demo ? "ДЕМО · на этом устройстве" : navigator.onLine ? "● Синхронизировано" : "Нет соединения"}</span></header>${demo ? '<div class="notice">Демонстрация · результаты сохраняются только в этом браузере</div>' : ""}${pushPermissionPrompt()}${views[page]()}</main><nav class="nav">${[
@@ -307,9 +381,9 @@ function show(html) {
   modal.innerHTML = html;
   modal.showModal();
 }
-function startForm(past = false) {
+function startForm(past = false, planned = null) {
   show(
-    `<h2>${past ? "Прошедшая" : "Новая"} тренировка</h2><form id="start" data-historical="${past}"><label>Дата</label><input type="date" name="date" value="${new Date().toLocaleDateString("en-CA")}" required><label>Участники · 2 или 3</label>${state.players.map((p) => `<label class="form-check"><input type="checkbox" name="players" value="${esc(p.id)}" ${p.id === me.id ? "checked" : ""}>${esc(p.avatar)} ${esc(p.name)}</label>`).join("")}<label>Ротация втроём</label><select name="rotation"><option value="round">По кругу</option><option value="winner">Победитель остаётся</option></select><label class="form-check"><input type="checkbox" name="timer">Показывать таймер</label><button class="primary wide">${past ? "Создать и внести счёт" : "Начать"}</button></form><button class="wide" data-action="close">Отмена</button>`,
+    `<h2>${past ? "Прошедшая" : "Новая"} тренировка</h2><form id="start" data-historical="${past}" data-planned-game="${planned?.id || ""}"><label>Дата</label><input type="date" name="date" value="${new Date().toLocaleDateString("en-CA")}" required><label>Участники · 2 или 3</label>${state.players.map((p) => `<label class="form-check"><input type="checkbox" name="players" value="${esc(p.id)}" ${(planned ? gameParticipants(planned).includes(p.id) : p.id === me.id) ? "checked" : ""}>${esc(p.avatar)} ${esc(p.name)}</label>`).join("")}<label>Ротация втроём</label><select name="rotation"><option value="round">По кругу</option><option value="winner">Победитель остаётся</option></select><label class="form-check"><input type="checkbox" name="timer">Показывать таймер</label><button class="primary wide">${past ? "Создать и внести счёт" : "Начать"}</button></form><button class="wide" data-action="close">Отмена</button>`,
   );
 }
 function newMatch(s, ids) {
@@ -324,6 +398,48 @@ function newMatch(s, ids) {
   };
 }
 async function action(a, el) {
+  if (a === "schedule" && !demo) {
+    await loadNotifications();
+    page = "schedule";
+    render();
+  }
+  if (
+    [
+      "planned-edit",
+      "planned-cancel",
+      "planned-start",
+      "planned-cancel-confirm",
+    ].includes(a)
+  ) {
+    const game = plannedGames().find((g) => g.id === el.dataset.id);
+    if (!game) throw Error("Обновите расписание");
+    if (a === "planned-edit") inviteGameForm(game);
+    if (a === "planned-cancel")
+      show(
+        `<h2>Отменить игру?</h2><p>${esc(gameDate(game.starts_at))}</p><p class="muted">Участники получат сообщение об отмене.</p><button class="wide danger" data-action="planned-cancel-confirm" data-id="${esc(game.id)}">Отменить игру</button><button class="wide" data-action="close">Оставить</button>`,
+      );
+    if (a === "planned-cancel-confirm") {
+      try {
+        await rpc("sp_cancel_planned_game", {
+          p_token: token,
+          p_id: game.id,
+          p_version: game.version,
+        });
+      } finally {
+        await loadNotifications();
+        modal.close();
+        render();
+      }
+      toast("Игра отменена");
+    }
+    if (a === "planned-start") {
+      if (activeSession()) {
+        page = "play";
+        render();
+        toast("У тебя уже идёт тренировка");
+      } else startForm(false, game);
+    }
+  }
   if (a === "push-later") {
     try {
       localStorage.setItem(`sp-push-prompt-dismissed:${me.id}`, "yes");
@@ -367,10 +483,15 @@ async function action(a, el) {
       p_id: notification.id,
     });
     await loadNotifications();
-    if (notification.kind !== "invitation") {
+    if (
+      notification.data.game ||
+      notification.data.invitation ||
+      notification.kind === "reminder"
+    )
+      page = "schedule";
+    else if (notification.kind !== "invitation")
       page =
         activeSession()?.id === notification.data.session ? "play" : "history";
-    }
     render();
   }
   if (a === "invite") {
@@ -464,7 +585,13 @@ async function action(a, el) {
     }
     notificationFeed = {
       items: [],
-      preferences: { invitation: true, training: true, result: true },
+      preferences: {
+        invitation: true,
+        training: true,
+        result: true,
+        celebration: true,
+        reminder: true,
+      },
       deviceEnabled: false,
     };
     sessionStorage.removeItem("sp-token");
@@ -592,22 +719,40 @@ document.addEventListener("submit", async (e) => {
       const starts = new Date(d.get("startsAt"));
       if (!Number.isFinite(starts.getTime()))
         throw Error("Укажите дату и время");
-      await rpc("sp_invite_to_game", {
-        p_token: token,
-        p_id: f.dataset.id,
-        p_recipients: recipients,
-        p_starts_at: starts.toISOString(),
-        p_place: String(d.get("place") || "").trim(),
-      });
+      const editing = Boolean(f.dataset.version);
+      try {
+        await rpc(editing ? "sp_update_planned_game" : "sp_plan_game", {
+          p_token: token,
+          p_id: f.dataset.id,
+          ...(editing ? { p_version: Number(f.dataset.version) } : {}),
+          p_recipients: recipients,
+          p_starts_at: starts.toISOString(),
+          p_place: String(d.get("place") || "").trim(),
+          p_remind_day: d.has("remindDay"),
+          p_remind_hour: d.has("remindHour"),
+        });
+      } catch (error) {
+        await loadNotifications();
+        throw error;
+      }
+      await loadNotifications();
       modal.close();
-      toast("Приглашение на игру отправлено");
+      page = "schedule";
+      render();
+      toast(
+        editing
+          ? "План игры обновлён"
+          : "Игра запланирована, приглашения отправлены",
+      );
     }
     if (f.id === "notification-settings") {
-      await rpc("sp_notification_preferences", {
+      await rpc("sp_notification_preferences_v2", {
         p_token: token,
         p_invitation: d.has("invitation"),
         p_training: d.has("training"),
         p_result: d.has("result"),
+        p_celebration: d.has("celebration"),
+        p_reminder: d.has("reminder"),
       });
       await loadNotifications();
       render();
@@ -667,6 +812,7 @@ document.addEventListener("submit", async (e) => {
           rotation: d.get("rotation"),
           timer: d.has("timer"),
           historical: f.dataset.historical === "true",
+          plannedGame: f.dataset.plannedGame || null,
           started: Date.now(),
           ended: null,
         };

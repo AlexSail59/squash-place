@@ -51,3 +51,32 @@ assert.equal(
   0,
 );
 console.log("Проверки подсчёта геймов, матчей и незавершённых встреч пройдены");
+
+const win = {
+  ...completed,
+  games: [
+    [11, 9],
+    [11, 8],
+    [11, 7],
+  ],
+};
+const loss = {
+  ...completed,
+  games: [
+    [9, 11],
+    [8, 11],
+    [7, 11],
+  ],
+};
+const streaks = statistics(
+  [
+    { ...loss, date: "2026-12-04" },
+    { ...win, date: "2026-12-03" },
+    { ...win, date: "2026-12-01" },
+    { ...win, date: "2026-12-02" },
+  ],
+  "a",
+);
+assert.equal(streaks.bestStreak, 3);
+assert.equal(streaks.currentStreak, 0);
+console.log("PASS chronological winning streaks");

@@ -34,7 +34,15 @@ export function validateGames(games, single = false) {
 }
 export function statistics(matches, id) {
   const mine = matches.filter((m) => m.players.includes(id) && !m.single);
-  const complete = mine.filter((m) => winner(m));
+  const complete = mine
+    .filter((m) => winner(m))
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  let currentStreak = 0,
+    bestStreak = 0;
+  for (const match of complete) {
+    currentStreak = winner(match) === id ? currentStreak + 1 : 0;
+    bestStreak = Math.max(bestStreak, currentStreak);
+  }
   const wins = complete.filter((m) => winner(m) === id).length;
   const games = matches
     .filter((m) => m.players.includes(id))
@@ -43,6 +51,8 @@ export function statistics(matches, id) {
     );
   return {
     count: complete.length,
+    currentStreak,
+    bestStreak,
     wins,
     losses: complete.length - wins,
     rate: complete.length ? Math.round((100 * wins) / complete.length) : 0,
