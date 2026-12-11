@@ -222,6 +222,16 @@ globalThis.Notification = {
   },
 };
 const client = await import("../push-client.js");
+const offer = { playerId: "alex", deviceEnabled: false, dismissed: false };
+assert(client.shouldOfferPush(offer));
+assert(!client.shouldOfferPush({ ...offer, playerId: null }));
+assert(!client.shouldOfferPush({ ...offer, deviceEnabled: true }));
+assert(!client.shouldOfferPush({ ...offer, dismissed: true }));
+Notification.permission = "denied";
+assert(!client.shouldOfferPush(offer));
+Notification.permission = "granted";
+assert(!client.shouldOfferPush(offer));
+Notification.permission = "default";
 await client.enablePush(
   async (name, args) => {
     assert.equal(name, "sp_push_subscribe");

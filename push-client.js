@@ -32,6 +32,15 @@ export function pushCapability() {
     return "Уведомления запрещены. Разреши их для Squash Place в настройках устройства.";
   return "";
 }
+export function shouldOfferPush({ playerId, deviceEnabled, dismissed }) {
+  return (
+    Boolean(playerId) &&
+    !deviceEnabled &&
+    !dismissed &&
+    globalThis.Notification?.permission === "default" &&
+    !pushCapability()
+  );
+}
 export async function currentPushSubscription() {
   const registration = await registerPushWorker();
   return registration ? registration.pushManager.getSubscription() : null;

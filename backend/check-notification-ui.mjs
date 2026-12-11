@@ -98,6 +98,34 @@ globalThis.FormData = class {
     return k in this.data;
   }
 };
+let permissionRequests = 0;
+const registration = {
+  pushManager: {
+    async getSubscription() {
+      return null;
+    },
+  },
+};
+Object.defineProperty(globalThis, "navigator", {
+  configurable: true,
+  value: {
+    userAgent: "iPhone",
+    standalone: true,
+    onLine: true,
+    serviceWorker: {
+      register: () => Promise.resolve(registration),
+      ready: Promise.resolve(registration),
+    },
+  },
+});
+globalThis.PushManager = class {};
+globalThis.Notification = {
+  permission: "default",
+  requestPermission() {
+    permissionRequests++;
+    throw Error("Permission requested without a tap");
+  },
+};
 await import("../app.js");
 const submit = (id, data, dataset = {}) =>
   handlers.submit({
@@ -112,6 +140,13 @@ const click = async (action, extra = {}) => {
 };
 await submit("login", { name: "Алекс", pin: "123456" });
 assert(root.innerHTML.includes("Пригласить на игру"));
+assert(root.innerHTML.includes('data-action="push-later"'));
+assert.equal(permissionRequests, 0);
+await click("push-later");
+assert(!root.innerHTML.includes('data-action="push-later"'));
+await click("nav", { page: "home" });
+assert(!root.innerHTML.includes('data-action="push-later"'));
+assert.equal(localStorage.getItem("sp-push-prompt-dismissed:alex"), "yes");
 await click("invite-game");
 assert(modal.innerHTML.includes("datetime-local"));
 await submit(
@@ -142,5 +177,5 @@ assert(
   ),
 );
 console.log(
-  "PASS UI: invite friends with date/place, notification inbox, category preferences, mark read",
+  "PASS UI: push onboarding after login, no automatic OS prompt, Later persists, game invitations and settings",
 );

@@ -1,10 +1,11 @@
 import {
   registerPushWorker,
+  shouldOfferPush,
   currentPushSubscription,
   pushCapability,
   enablePush,
   disablePush,
-} from "./push-client.js";
+} from "./push-client.js?v=prompt-1";
 import {
   validGame,
   tally,
@@ -42,6 +43,23 @@ async function loadNotifications() {
   } catch {
     notificationError = "Не удалось загрузить уведомления. Повтори обновление.";
   }
+}
+function pushPermissionPrompt() {
+  if (demo || !me || page === "notifications") return "";
+  let dismissed = false;
+  try {
+    dismissed =
+      localStorage.getItem(`sp-push-prompt-dismissed:${me.id}`) === "yes";
+  } catch {}
+  if (
+    !shouldOfferPush({
+      playerId: me.id,
+      deviceEnabled: notificationFeed.deviceEnabled,
+      dismissed,
+    })
+  )
+    return "";
+  return `<section class="card" aria-label="Включение уведомлений"><strong>Не пропускай игры 🔔</strong><p class="muted">Получай приглашения на игру, сообщения о начале тренировки и новые результаты.</p><div class="row"><button class="primary" data-action="push-enable">Включить</button><button data-action="push-later">Позже</button></div></section>`;
 }
 function notificationsPage() {
   const reason = pushCapability();
@@ -272,7 +290,7 @@ function render() {
     notifications: notificationsPage,
     profile,
   };
-  root.innerHTML = `<main class="shell"><header><div class="brand"><img src="assets/icon.svg" alt="">SQUASH<br>PLACE</div>${!demo ? `<button class="link" data-action="notifications" aria-label="Уведомления">🔔 ${notificationFeed.items.filter((n) => !n.read_at).length || ""}</button>` : ""}<span class="status">${demo ? "ДЕМО · на этом устройстве" : navigator.onLine ? "● Синхронизировано" : "Нет соединения"}</span></header>${demo ? '<div class="notice">Демонстрация · результаты сохраняются только в этом браузере</div>' : ""}${views[page]()}</main><nav class="nav">${[
+  root.innerHTML = `<main class="shell"><header><div class="brand"><img src="assets/icon.svg" alt="">SQUASH<br>PLACE</div>${!demo ? `<button class="link" data-action="notifications" aria-label="Уведомления">🔔 ${notificationFeed.items.filter((n) => !n.read_at).length || ""}</button>` : ""}<span class="status">${demo ? "ДЕМО · на этом устройстве" : navigator.onLine ? "● Синхронизировано" : "Нет соединения"}</span></header>${demo ? '<div class="notice">Демонстрация · результаты сохраняются только в этом браузере</div>' : ""}${pushPermissionPrompt()}${views[page]()}</main><nav class="nav">${[
     ["home", "⌂", "Главная"],
     ["history", "◷", "История"],
     ["play", "↗", "Играть"],
@@ -306,6 +324,12 @@ function newMatch(s, ids) {
   };
 }
 async function action(a, el) {
+  if (a === "push-later") {
+    try {
+      localStorage.setItem(`sp-push-prompt-dismissed:${me.id}`, "yes");
+    } catch {}
+    render();
+  }
   if (a === "invite-game" && !demo) inviteGameForm();
   if (a === "notifications" || a === "notifications-refresh") {
     if (demo) return;
@@ -326,6 +350,9 @@ async function action(a, el) {
           ? "Уведомления включены"
           : "Уведомления отключены на этом устройстве",
       );
+    } catch (error) {
+      render();
+      throw error;
     } finally {
       el.disabled = false;
     }
